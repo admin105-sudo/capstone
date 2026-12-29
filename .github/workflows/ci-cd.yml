@@ -1,0 +1,67 @@
+name: FoundDesk CI-CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check assets and syntax
+        run: |
+          set -euo pipefail
+          test -s site/index.html
+          while IFS= read -r f; do node --input-type=module --check < "$f"; done < <(find site -name '*.js')
+          while IFS= read -r f; do jq empty "$f"; done < <(find site -name '*.json')
+          while IFS= read -r f; do test -s "$f"; done < <(find site -name '*.css')
+          for f in scripts/*.sh; do bash -n "$f"; done
+
+      - name: Unit tests
+        run: node --test tests/*.test.js
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+
+      - name: Terraform checks
+        working-directory: infra
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
+  package:
+    needs: ci
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build release ZIP
+        run: |
+          set -euo pipefail
+          BUILD="${GITHUB_RUN_NUMBER}-${GITHUB_SHA::7}"
+          mkdir -p stage dist
+          cp -r site/. stage/
+          jq --arg b "$BUILD" '.build = $b' site/version.json > stage/version.json
+          VERSION=$(jq -er '.version' stage/version.json)
+          NAME="founddesk-${VERSION}-${BUILD}"
+          (cd stage && zip -qr "../dist/${NAME}.zip" .)
+          (cd dist && sha256sum "${NAME}.zip" > "${NAME}.zip.sha256")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: founddesk-release
+          path: dist/
+          if-no-files-found: error

@@ -1,0 +1,128 @@
+#cloud-config
+
+package_update: true
+package_upgrade: true
+
+packages:
+  - nginx
+  - prometheus
+  - prometheus-node-exporter
+  - prometheus-blackbox-exporter
+  - curl
+  - wget
+  - apt-transport-https
+  - software-properties-common
+
+write_files:
+  - path: /etc/prometheus/prometheus.yml
+    owner: root:root
+    permissions: "0644"
+    content: |
+      global:
+        scrape_interval: 15s
+        evaluation_interval: 15s
+
+      rule_files:
+        - /etc/prometheus/alerts.yml
+
+      scrape_configs:
+        - job_name: prometheus
+          static_configs:
+            - targets:
+                - localhost:9090
+
+        - job_name: node-exporter
+          static_configs:
+            - targets:
+                - localhost:9100
+
+        - job_name: blackbox
+          metrics_path: /probe
+          params:
+            module: [http_2xx]
+          static_configs:
+            - targets:
+                - http://127.0.0.1
+          relabel_configs:
+            - source_labels: [__address__]
+              target_label: __param_target
+            - source_labels: [__param_target]
+              target_label: instance
+            - target_label: __address__
+              replacement: 127.0.0.1:9115
+
+  - path: /etc/prometheus/alerts.yml
+    owner: root:root
+    permissions: "0644"
+    content: |
+      groups:
+        - name: founddesk-alerts
+          rules:
+            - alert: FoundDeskWebDown
+              expr: probe_success == 0
+              for: 1m
+              labels:
+                severity: warning
+              annotations:
+                summary: FoundDesk web service is unavailable
+
+            - alert: NodeExporterDown
+              expr: up{job="node-exporter"} == 0
+              for: 1m
+              labels:
+                severity: warning
+              annotations:
+                summary: Node Exporter is unavailable
+
+  - path: /etc/blackbox_exporter/config.yml
+    owner: root:root
+    permissions: "0644"
+    content: |
+      modules:
+        http_2xx:
+          prober: http
+          timeout: 5s
+          http:
+            valid_status_codes: []
+            method: GET
+
+  - path: /etc/grafana/provisioning/datasources/prometheus.yml
+    owner: root:root
+    permissions: "0644"
+    content: |
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          type: prometheus
+          access: proxy
+          url: http://localhost:9090
+          isDefault: true
+          editable: true
+
+runcmd:
+  - |
+    set -eux
+
+    # Add the official Grafana package repository.
+    mkdir -p /etc/apt/keyrings
+    wget -q -O /etc/apt/keyrings/grafana.asc https://apt.grafana.com/gpg.key
+    chmod 644 /etc/apt/keyrings/grafana.asc
+
+    echo "deb [signed-by=/etc/apt/keyrings/grafana.asc] https://apt.grafana.com stable main" \
+      > /etc/apt/sources.list.d/grafana.list
+
+    apt-get update
+    apt-get install -y grafana
+
+    # Enable and start monitoring services.
+    systemctl enable nginx
+    systemctl enable prometheus
+    systemctl enable prometheus-node-exporter
+    systemctl enable prometheus-blackbox-exporter
+    systemctl enable grafana-server
+
+    systemctl restart nginx
+    systemctl restart prometheus
+    systemctl restart prometheus-node-exporter
+    systemctl restart prometheus-blackbox-exporter
+    systemctl restart grafana-server
