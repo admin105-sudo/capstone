@@ -65,3 +65,87 @@ jobs:
           name: founddesk-release
           path: dist/
           if-no-files-found: error
+
+  deploy:
+    needs: package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: founddesk-team16
+      cancel-in-progress: false
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      TF_VAR_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_VAR_resource_group_name: RG-Birlasoft16
+      TF_VAR_ssh_public_key: ${{ vars.SSH_PUBLIC_KEY }}
+      TF_VAR_allowed_ssh_cidr: 103.178.166.140/32
+      TF_VAR_managed_identity_id: /subscriptions/${{ vars.AZURE_SUBSCRIPTION_ID }}/resourceGroups/RG-Birlasoft16/providers/Microsoft.ManagedIdentity/userAssignedIdentities/found_desk_abi
+      ACCOUNT: ${{ vars.ARTIFACT_STORAGE_ACCOUNT }}
+      CONTAINER: ${{ vars.ARTIFACT_CONTAINER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.2
+          terraform_wrapper: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: founddesk-release
+          path: dist
+      - name: Verify checksum
+        run: cd dist && sha256sum -c *.sha256
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Terraform plan and apply
+        working-directory: infra
+        run: |
+          set -euo pipefail
+          terraform init -input=false
+          terraform validate
+          terraform plan -input=false -lock-timeout=5m -out=tfplan > /dev/null
+          terraform show -json tfplan | jq -r '.resource_changes[]? | "\(.address): \(.change.actions | join(","))"'
+          terraform show -json tfplan | jq -e '[.resource_changes[]?.change.actions[]] | index("delete") | not' > /dev/null
+          terraform apply -input=false -lock-timeout=5m tfplan
+      - name: Upload release to Blob
+        run: |
+          set -euo pipefail
+          for f in dist/*; do
+            n=$(basename "$f")
+            if [[ $(az storage blob exists --account-name "$ACCOUNT" -c "$CONTAINER" -n "$n" --auth-mode login --query exists -o tsv) != true ]]; then
+              az storage blob upload --account-name "$ACCOUNT" -c "$CONTAINER" -n "$n" -f "$f" --auth-mode login --overwrite false -o none
+            fi
+          done
+      - name: Deploy and smoke test
+        run: |
+          set -euo pipefail
+          ZIP=$(basename dist/*.zip)
+          VERSION=$(unzip -p "dist/$ZIP" version.json | jq -r .version)
+          BUILD=$(unzip -p "dist/$ZIP" version.json | jq -r .build)
+          SCRIPTS=$(tar -C scripts -cz deploy.sh verify.sh rollback.sh | base64 -w0)
+          cat > remote.sh <<REMOTE
+          set -eu
+          export HOME=/root
+          cloud-init status --wait
+          W=\$(mktemp -d)
+          cd "\$W"
+          echo $SCRIPTS | base64 -d | tar xz
+          az login --identity --client-id ${{ vars.VM_IDENTITY_CLIENT_ID }} -o none
+          for n in $ZIP $ZIP.sha256; do
+            az storage blob download --account-name $ACCOUNT -c $CONTAINER -n \$n -f \$n --auth-mode login -o none
+          done
+          EXPECTED_VERSION=$VERSION EXPECTED_BUILD=$BUILD bash deploy.sh $ZIP $ZIP.sha256 $VERSION-$BUILD
+          REMOTE
+          RESULT=$(az vm run-command invoke -g RG-Birlasoft16 -n founddesk-16-vm --command-id RunShellScript --scripts @remote.sh --query "value[0].message" -o tsv)
+          echo "$RESULT"
+          grep -q DEPLOY_SUCCESS <<< "$RESULT"
+          echo "Deployed $VERSION build $BUILD at $(date -u +%FT%TZ)" >> "$GITHUB_STEP_SUMMARY"
