@@ -13,3 +13,4 @@ test("exact seven-day boundary and six-day exclusion",()=>{const x=initialItems(
 test("future and returned items are excluded",()=>{const x=initialItems();assert.equal(isReviewDue(x[1],"2026-12-19"),false);assert.equal(isReviewDue(x[4],"2026-12-28"),false);assert.equal(countReviewDue(x,"2026-12-28"),2);});
 test("review filter combines with category and search",()=>{assert.deepEqual(filterItems(initialItems(),"Stationery","library",{dueOnly:true,asOf:"2026-12-28"}).map(i=>i.id),["F101"]);});
 test("review count updates after register, return and undo",()=>{const x=registerItem(initialItems(),{...sample,foundDate:"2026-12-21"});assert.equal(countReviewDue(x,"2026-12-28"),3);const r=toggleReturn(x,"F107");assert.equal(countReviewDue(r,"2026-12-28"),2);assert.equal(countReviewDue(toggleReturn(r,"F107"),"2026-12-28"),3);});
+test("intentional fail",()=>assert.fail("demo"));
