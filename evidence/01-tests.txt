@@ -1,0 +1,18 @@
+[32m✔ six seed items and independent copies [90m(6.897943ms)[39m[39m
+[32m✔ category, location and case-insensitive ID filters [90m(0.285347ms)[39m[39m
+[32m✔ register creates new unclaimed item without mutating old records [90m(23.60688ms)[39m[39m
+[32m✔ reject blank, unknown category and invalid calendar date [90m(0.553407ms)[39m[39m
+[32m✔ valid dates check real calendar dates [90m(0.428109ms)[39m[39m
+[32m✔ mark returned and undo restores summary [90m(0.235342ms)[39m[39m
+[32m✔ exact seven-day boundary and six-day exclusion [90m(1.234294ms)[39m[39m
+[32m✔ future and returned items are excluded [90m(0.216273ms)[39m[39m
+[32m✔ review filter combines with category and search [90m(0.256834ms)[39m[39m
+[32m✔ review count updates after register, return and undo [90m(0.28808ms)[39m[39m
+[34mℹ tests 10[39m
+[34mℹ suites 0[39m
+[34mℹ pass 10[39m
+[34mℹ fail 0[39m
+[34mℹ cancelled 0[39m
+[34mℹ skipped 0[39m
+[34mℹ todo 0[39m
+[34mℹ duration_ms 641.521465[39m
