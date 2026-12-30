@@ -1,0 +1,9 @@
+groups:
+  - name: founddesk
+    rules:
+      - alert: FoundDeskDown
+        expr: probe_success{job="blackbox"} == 0
+        for: 1m
+      - alert: FoundDeskNoData
+        expr: absent(probe_success{job="blackbox"})
+        for: 1m
