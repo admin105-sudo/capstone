@@ -1,0 +1,51 @@
+name: FoundDesk Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        description: "Example: 1.0.0-5-6222c02"
+        required: true
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: founddesk-team16
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      ID: ${{ inputs.release_id }}
+    steps:
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Verify artifact and switch release
+        run: |
+          set -euo pipefail
+          [[ "$ID" =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+-[0-9a-f]{7}$ ]]
+          cat > remote.sh <<REMOTE
+          set -eu
+          export HOME=/root
+          W=\$(mktemp -d)
+          cd "\$W"
+          az login --identity --client-id ${{ vars.VM_IDENTITY_CLIENT_ID }} -o none
+          for n in founddesk-$ID.zip founddesk-$ID.zip.sha256; do
+            az storage blob download --account-name ${{ vars.ARTIFACT_STORAGE_ACCOUNT }} -c ${{ vars.ARTIFACT_CONTAINER }} -n \$n -f \$n --auth-mode login -o none
+          done
+          sha256sum -c founddesk-$ID.zip.sha256
+          unzip -q founddesk-$ID.zip -d check
+          diff -r check /opt/founddesk/releases/$ID
+          EXPECTED_VERSION=${ID%%-*} EXPECTED_BUILD=${ID#*-} bash /opt/founddesk/scripts/rollback.sh $ID
+          REMOTE
+          RESULT=$(az vm run-command invoke -g RG-Birlasoft16 -n founddesk-16-vm --command-id RunShellScript --scripts @remote.sh --query "value[0].message" -o tsv)
+          echo "$RESULT"
+          grep -q ROLLBACK_SUCCESS <<< "$RESULT"
+          echo "Active release $ID at $(date -u +%FT%TZ)" >> "$GITHUB_STEP_SUMMARY"
