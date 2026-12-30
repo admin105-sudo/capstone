@@ -123,7 +123,7 @@ resource "azurerm_linux_virtual_machine" "founddesk" {
   custom_data = base64encode(file("${path.module}/../scripts/bootstrap.sh"))
 
   lifecycle {
-    ignore_changes = [vm_agent_platform_updates_enabled]
+    ignore_changes = [vm_agent_platform_updates_enabled, identity]
   }
 
   boot_diagnostics {}
