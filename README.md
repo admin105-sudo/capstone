@@ -4,7 +4,7 @@
 PR: tests, Terraform checks, package. Merge to main: Terraform plan/apply, Blob upload, VM deploy, smoke test.
 
 ## Access to the app and Grafana
-ssh -i <key> -N -L 8081:127.0.0.1:80 -L 3000:127.0.0.1:3000 azureuser@<VM-IP>
+    ssh -i <key> -N -L 8081:127.0.0.1:80 -L 3000:127.0.0.1:3000 azureuser@<VM-IP>
 
 ## Identities
 - founddesk16-github-identity-abi: GitHub Actions (OIDC). Created by the team with trainer permission.
